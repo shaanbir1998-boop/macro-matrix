@@ -11,9 +11,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Scanner: OCR + Barcode -->
+  <!-- Scanner: live Nutrition Facts OCR -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js"></script>
 
 
   <style>
@@ -281,7 +280,7 @@
     <div class="grid grid-cols-1 gap-2 mb-3">
       <div class="flex gap-2">
         <input id="name" placeholder="INGREDIENT" class="p-2 border border-white flex-1" />
-        <button id="scanBtn" type="button" class="border border-white px-3 hover:bg-white hover:text-black transition" title="Scan barcode or label">📷</button>
+        <button id="scanBtn" type="button" class="border border-white px-3 hover:bg-white hover:text-black transition" title="Scan Nutrition Facts label">📷</button>
       </div>
       <div id="results" class="border border-white hidden max-h-40 overflow-y-auto"></div>
       <input id="protein" type="number" placeholder="PROTEIN (g / serving)" class="p-2 border border-white" />
@@ -379,7 +378,7 @@
 
 
 
-  <!-- Scanner Modal (Barcode + Label OCR) -->
+  <!-- Live Nutrition Facts Scanner -->
   <div id="scanModal" class="fixed inset-0 hidden z-50">
     <div class="absolute inset-0 bg-black/70"></div>
 
@@ -389,25 +388,17 @@
         <button id="scanCloseBtn" class="border border-white px-3 py-1 hover:bg-white hover:text-black transition text-xs">CLOSE</button>
       </div>
 
-      <div class="flex gap-2 mb-2">
-        <button id="scanTabBarcode" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs flex-1">BARCODE</button>
-        <button id="scanTabOCR" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs flex-1">LABEL (OCR)</button>
-      </div>
-
+      <div class="text-xs text-gray-400 mb-2">POINT THE CAMERA AT THE NUTRITION FACTS PANEL. MACROS ARE READ PER SERVING.</div>
       <video id="scanVideo" playsinline autoplay muted class="w-full border border-white"></video>
 
       <div class="flex gap-2 mt-2">
-        <button id="scanActionBtn" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs flex-1">
-          START
-        </button>
-
-        <button id="scanUploadBtn" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs hidden">
-          UPLOAD
-        </button>
+        <button id="scanActionBtn" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs flex-1">PAUSE LIVE</button>
+        <button id="scanUploadBtn" class="border border-white px-3 py-2 hover:bg-white hover:text-black transition text-xs">UPLOAD PHOTO</button>
         <input id="scanPhotoInput" type="file" accept="image/*" capture="environment" class="hidden">
       </div>
 
-      <div id="scanStatus" class="text-xs text-gray-400 mt-2">Barcode mode: point at UPC/EAN.</div>
+      <div id="scanStatus" class="text-xs text-gray-400 mt-2">Starting live Nutrition Facts reader…</div>
+      <div id="scanDetails" class="text-xs text-gray-300 mt-2 whitespace-pre-line"></div>
       <canvas id="scanCanvas" class="hidden"></canvas>
     </div>
   </div>
@@ -867,333 +858,340 @@
 
 
   // ----------------------------
-  // Scanner (small add-on)
-  // Barcode → Open Food Facts, fallback to OCR
+  // Scanner: live Nutrition Facts label OCR (per serving)
   // ----------------------------
   const scanBtn = document.getElementById("scanBtn");
   const scanModal = document.getElementById("scanModal");
   const scanCloseBtn = document.getElementById("scanCloseBtn");
-  const scanTabBarcode = document.getElementById("scanTabBarcode");
-  const scanTabOCR = document.getElementById("scanTabOCR");
   const scanVideo = document.getElementById("scanVideo");
   const scanActionBtn = document.getElementById("scanActionBtn");
   const scanUploadBtn = document.getElementById("scanUploadBtn");
   const scanPhotoInput = document.getElementById("scanPhotoInput");
   const scanStatus = document.getElementById("scanStatus");
+  const scanDetails = document.getElementById("scanDetails");
   const scanCanvas = document.getElementById("scanCanvas");
 
   let scanStream = null;
-  let scanMode = "barcode"; // "barcode" | "ocr"
-  let barcodeActive = false;
-  let zxingReader = null;
+  let ocrWorker = null;
   let ocrBusy = false;
+  let liveOcrTimer = null;
+  let lastOcrSignature = "";
+  let scanRunning = false;
 
   function setScanStatus(msg) { if (scanStatus) scanStatus.textContent = msg; }
+  function setScanDetails(msg) { if (scanDetails) scanDetails.textContent = msg || ""; }
 
-  
   async function tryEnableTorch(stream, on = true) {
     const track = stream?.getVideoTracks?.()[0];
     if (!track) return;
-
     const caps = track.getCapabilities?.();
     if (!caps?.torch) return;
-
-    try {
-      await track.applyConstraints({ advanced: [{ torch: on }] });
-    } catch {}
+    try { await track.applyConstraints({ advanced: [{ torch: on }] }); } catch {}
   }
 
-async function startScanCamera() {
-    if (scanStream) return;
+  async function startScanCamera() {
+    if (scanStream) return true;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanStatus("Camera unavailable. Use UPLOAD PHOTO instead.");
+      return false;
+    }
     try {
       scanStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30 }
-        },
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } },
         audio: false
       });
       scanVideo.srcObject = scanStream;
       await scanVideo.play();
-    
       await tryEnableTorch(scanStream, true);
-} catch (e) {
+      return true;
+    } catch (e) {
       console.error(e);
-      setScanStatus("Camera blocked. Use UPLOAD in OCR mode.");
+      setScanStatus("Camera blocked. Allow camera access or use UPLOAD PHOTO.");
+      stopScanCamera();
+      return false;
     }
   }
 
   function stopScanCamera() {
-    if (!scanStream) return;
-    scanStream.getTracks().forEach(t => t.stop());
+    if (scanStream) scanStream.getTracks().forEach(t => t.stop());
     scanStream = null;
     if (scanVideo) scanVideo.srcObject = null;
+  }
+
+  function stopLiveOCR() {
+    if (liveOcrTimer) clearInterval(liveOcrTimer);
+    liveOcrTimer = null;
+    scanRunning = false;
   }
 
   function openScanModal() {
     if (!scanModal) return;
     scanModal.classList.remove("hidden");
-    setScanMode("barcode");
-    startScanCamera();
+    scanActionBtn.textContent = "PAUSE LIVE";
+    setScanDetails("");
+    startLiveOCR();
   }
 
   function closeScanModal() {
-    if (!scanModal) return;
-    scanModal.classList.add("hidden");
-    stopBarcodeScan();
+    scanModal?.classList.add("hidden");
+    stopLiveOCR();
     stopScanCamera();
+    setScanDetails("");
   }
 
-  function setScanMode(mode) {
-    scanMode = mode;
-    stopBarcodeScan();
-
-    if (scanMode === "barcode") {
-      scanUploadBtn.classList.add("hidden");
-      scanActionBtn.textContent = "START";
-      setScanStatus("Barcode mode: point at UPC/EAN.");
-    } else {
-      scanUploadBtn.classList.remove("hidden");
-      scanActionBtn.textContent = "CAPTURE";
-      setScanStatus("OCR mode: fill the label, then CAPTURE or UPLOAD.");
-    }
-  }
-
-  // Open Food Facts lookup: https://world.openfoodfacts.org/api/v0/product/{barcode}.json
-  async function fetchMacrosFromBarcode(code) {
-    const url = `https://world.openfoodfacts.org/api/v0/product/${encodeURIComponent(code)}.json`;
-    const res = await fetch(url);
-    const data = await res.json();
-
-    if (!data || data.status !== 1 || !data.product) return { ok: false };
-
-    const p = data.product;
-    const n = p.nutriments || {};
-    const per = (p.nutrition_data_per === "serving") ? "serving" : "100g";
-
-    const protein = (per === "serving" && n.proteins_serving != null) ? n.proteins_serving : n.proteins_100g;
-    const carbs   = (per === "serving" && n.carbohydrates_serving != null) ? n.carbohydrates_serving : n.carbohydrates_100g;
-    const fat     = (per === "serving" && n.fat_serving != null) ? n.fat_serving : n.fat_100g;
-
-    return {
-      ok: true,
-      name: p.product_name || p.generic_name || "",
-      per,
-      servingSize: p.serving_size || "",
-      protein,
-      carbs,
-      fat
-    };
-  }
-
-  async function startBarcodeScan() {
-    if (barcodeActive) return;
-    barcodeActive = true;
-
-    await startScanCamera();
-
-    try {
-      if (!zxingReader) zxingReader = new ZXingBrowser.BrowserMultiFormatReader();
-
-      setScanStatus("Scanning… hold steady.");
-
-      zxingReader.decodeFromVideoElementContinuously(scanVideo, async (result) => {
-        if (!barcodeActive) return;
-        if (!result) return;
-
-        const code = result.getText();
-        barcodeActive = false;
-        stopBarcodeScan();
-
-        setScanStatus(`Found: ${code}. Looking up…`);
-
-        try {
-          const r = await fetchMacrosFromBarcode(code);
-          if (!r.ok) {
-            setScanStatus("Not found. Switch to LABEL (OCR).");
-            return;
-          }
-
-          if (r.name) nameInput.value = r.name;
-          if (r.protein != null) proteinInput.value = Math.round(Number(r.protein));
-          if (r.carbs != null) carbsInput.value = Math.round(Number(r.carbs));
-          if (r.fat != null) fatInput.value = Math.round(Number(r.fat));
-
-          const extra = (r.per === "serving" && r.servingSize) ? `per serving: ${r.servingSize}` : "per 100g";
-          setScanStatus(`Filled from barcode (${extra}).`);
-        } catch (e) {
-          console.error(e);
-          setScanStatus("Lookup failed. Try OCR.");
-        }
+  async function getOCRWorker() {
+    if (!ocrWorker) {
+      ocrWorker = await Tesseract.createWorker("eng");
+      await ocrWorker.setParameters({
+        tessedit_pageseg_mode: Tesseract.PSM?.AUTO ?? "3",
+        preserve_interword_spaces: "1"
       });
-    } catch (e) {
-      console.error(e);
-      barcodeActive = false;
-      setScanStatus("Barcode scan failed. Use OCR.");
     }
+    return ocrWorker;
   }
 
-  function stopBarcodeScan() {
-    barcodeActive = false;
-    try { zxingReader?.reset(); } catch {}
-  }
-
-  // OCR helpers
-  function drawVideoToCanvas() {
-    const w = scanVideo.videoWidth || 1280;
-    const h = scanVideo.videoHeight || 720;
-    scanCanvas.width = w;
-    scanCanvas.height = h;
-    scanCanvas.getContext("2d").drawImage(scanVideo, 0, 0, w, h);
-  }
-
-  function matchGram(text, regex) {
-    const m = text.match(regex);
-    if (!m) return null;
-    for (let i = 1; i < m.length; i++) {
-      const v = parseFloat(m[i]);
-      if (!Number.isNaN(v)) return v;
+  // Build OCR-friendly copies without changing the displayed camera image.
+  // Upscaling helps Tesseract with small print; thresholding helps low-contrast labels.
+  function makeOCRVariants(source, includeThreshold = true) {
+    const variants = [source];
+    const scale = Math.min(2, Math.max(1.35, 1800 / Math.max(source.width, source.height)));
+    const enhanced = document.createElement("canvas");
+    enhanced.width = Math.round(source.width * scale);
+    enhanced.height = Math.round(source.height * scale);
+    const ectx = enhanced.getContext("2d", { willReadFrequently: true });
+    ectx.imageSmoothingEnabled = true;
+    ectx.imageSmoothingQuality = "high";
+    ectx.drawImage(source, 0, 0, enhanced.width, enhanced.height);
+    const image = ectx.getImageData(0, 0, enhanced.width, enhanced.height);
+    const px = image.data;
+    let min = 255, max = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const gray = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      min = Math.min(min, gray); max = Math.max(max, gray);
+      px[i] = px[i + 1] = px[i + 2] = gray;
     }
-    return null;
-  }
+    const range = Math.max(1, max - min);
+    for (let i = 0; i < px.length; i += 4) {
+      const gray = px[i];
+      const adjusted = Math.max(0, Math.min(255, ((gray - min) / range) * 255));
+      px[i] = px[i + 1] = px[i + 2] = adjusted;
+    }
+    ectx.putImageData(image, 0, 0);
+    variants.push(enhanced);
 
-  function extractMacrosFromText(raw) {
-    const t = (raw || "")
-      .replace(/\u00A0/g, " ")
-      .replace(/[|]/g, " ")
-      .replace(/\s+/g, " ")
-      .toLowerCase();
-
-    const protein =
-      matchGram(t, /(protein)\s*([0-9]+(?:\.[0-9]+)?)\s*g/) ??
-      matchGram(t, /([0-9]+(?:\.[0-9]+)?)\s*g\s*(protein)/);
-
-    const fat =
-      matchGram(t, /(total fat|fat)\s*([0-9]+(?:\.[0-9]+)?)\s*g/) ??
-      matchGram(t, /([0-9]+(?:\.[0-9]+)?)\s*g\s*(total fat|fat)/);
-
-    const carbs =
-      matchGram(t, /(total carbohydrate|total carbs|carbohydrate|carbs)\s*([0-9]+(?:\.[0-9]+)?)\s*g/) ??
-      matchGram(t, /([0-9]+(?:\.[0-9]+)?)\s*g\s*(total carbohydrate|carbohydrate|carbs)/);
-
-    return { protein, carbs, fat };
-  }
-
-  
-  function cropCenterCanvas(scale = 0.65) {
-    const src = scanCanvas;
-    const sw = src.width, sh = src.height;
-    if (!sw || !sh) return;
-
-    const cw = Math.max(1, Math.round(sw * scale));
-    const ch = Math.max(1, Math.round(sh * scale));
-    const sx = Math.max(0, Math.round((sw - cw) / 2));
-    const sy = Math.max(0, Math.round((sh - ch) / 2));
-
-    const temp = document.createElement("canvas");
-    temp.width = cw;
-    temp.height = ch;
-    temp.getContext("2d").drawImage(src, sx, sy, cw, ch, 0, 0, cw, ch);
-
-    src.width = cw;
-    src.height = ch;
-    src.getContext("2d").drawImage(temp, 0, 0);
-  }
-
-async function runOCRFromCanvas() {
-    if (ocrBusy) return;
-    ocrBusy = true;
-
-    try {
-      setScanStatus("OCR reading…");
-      
-      cropCenterCanvas(0.65);
-const worker = await Tesseract.createWorker("eng");
-      const { data } = await worker.recognize(scanCanvas);
-      await worker.terminate();
-
-      const macros = extractMacrosFromText(data?.text || "");
-
-      if (macros.protein != null) proteinInput.value = Math.round(macros.protein);
-      if (macros.carbs != null) carbsInput.value = Math.round(macros.carbs);
-      if (macros.fat != null) fatInput.value = Math.round(macros.fat);
-
-      if (macros.protein == null && macros.carbs == null && macros.fat == null) {
-        setScanStatus("Couldn’t detect macros. Try closer/brighter or UPLOAD.");
-        return;
+    if (includeThreshold) {
+      const thresholded = document.createElement("canvas");
+      thresholded.width = enhanced.width;
+      thresholded.height = enhanced.height;
+      const tctx = thresholded.getContext("2d", { willReadFrequently: true });
+      tctx.drawImage(enhanced, 0, 0);
+      const binary = tctx.getImageData(0, 0, thresholded.width, thresholded.height);
+      const data = binary.data;
+      // Otsu threshold: choose a cutoff from the image histogram rather than a fixed brightness.
+      const hist = new Array(256).fill(0);
+      for (let i = 0; i < data.length; i += 4) hist[Math.round(data[i])]++;
+      const total = data.length / 4;
+      let sum = 0;
+      for (let i = 0; i < 256; i++) sum += i * hist[i];
+      let sumB = 0, weightB = 0, best = 150, bestVariance = -1;
+      for (let i = 0; i < 256; i++) {
+        weightB += hist[i];
+        if (!weightB) continue;
+        const weightF = total - weightB;
+        if (!weightF) break;
+        sumB += i * hist[i];
+        const meanB = sumB / weightB;
+        const meanF = (sum - sumB) / weightF;
+        const variance = weightB * weightF * (meanB - meanF) ** 2;
+        if (variance > bestVariance) { bestVariance = variance; best = i; }
       }
+      for (let i = 0; i < data.length; i += 4) {
+        const value = data[i] > best ? 255 : 0;
+        data[i] = data[i + 1] = data[i + 2] = value;
+      }
+      tctx.putImageData(binary, 0, 0);
+      variants.push(thresholded);
+    }
+    return variants;
+  }
 
-      setScanStatus("Filled from label ✓");
+  function readNutritionFacts(raw) {
+    const lines = (raw || "").replace(/\u00A0/g, " ").split(/\r?\n/)
+      .map(x => x.replace(/[|]/g, " ").replace(/[•·]/g, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+
+    // Match a nutrient name first, then read the first number following that name.
+    // This avoids accidentally using a nearby % Daily Value or a child nutrient.
+    const findValue = (patterns, defaultUnit, nextLine = true) => {
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        for (const pattern of patterns) {
+          const match = line.match(pattern);
+          if (!match) continue;
+          let tail = line.slice(match.index + match[0].length).replace(/^\s*[:=\-]?\s*/, "");
+          let number = tail.match(/(?:^|\s)(\d{1,4}(?:[.,]\d+)?)\s*(kcal|calories?|mg|mcg|µg|g)?\b/i)
+            || tail.match(/^(\d{1,4}(?:[.,]\d+)?)(kcal|calories?|mg|mcg|µg|g)?\b/i);
+          if (!number && nextLine && lines[i + 1]) {
+            number = lines[i + 1].match(/^\s*(\d{1,4}(?:[.,]\d+)?)\s*(kcal|calories?|mg|mcg|µg|g)?\b/i);
+          }
+          if (number) {
+            const value = Number(number[1].replace(",", "."));
+            if (Number.isFinite(value)) return { value, unit: (number[2] || defaultUnit).toLowerCase() };
+          }
+        }
+      }
+      return null;
+    };
+
+    const out = {
+      calories: findValue([/^calories\b/i, /^energy\b/i], "cal"),
+      totalFat: findValue([/^total\s+fat\b/i, /^fat\b/i], "g"),
+      saturatedFat: findValue([/^saturated\s+fat\b/i, /^sat\.?\s*fat\b/i], "g"),
+      transFat: findValue([/^trans\s+fat\b/i], "g"),
+      cholesterol: findValue([/^cholesterol\b/i], "mg"),
+      sodium: findValue([/^sodium\b/i], "mg"),
+      carbs: findValue([/^total\s+carbohydrate\b/i, /^total\s+carbs?\b/i, /^carbohydrate\b/i], "g"),
+      fiber: findValue([/^dietary\s+fiber\b/i, /^fiber\b/i], "g"),
+      totalSugars: findValue([/^total\s+sugars?\b/i, /^sugars?\b/i], "g"),
+      addedSugars: findValue([/^includes?\s+.*?added\s+sugars?\b/i, /^added\s+sugars?\b/i], "g"),
+      protein: findValue([/^protein\b/i], "g")
+    };
+    const servingIndex = lines.findIndex(x => /^serving\s+size\b/i.test(x));
+    if (servingIndex >= 0) out.servingInfo = lines[servingIndex];
+    return out;
+  }
+
+  function scoreNutritionResult(result, confidence = 0) {
+    const macroCount = [result.totalFat, result.carbs, result.protein].filter(Boolean).length;
+    const extraCount = [result.calories, result.saturatedFat, result.sodium, result.fiber, result.totalSugars].filter(Boolean).length;
+    return macroCount * 100 + extraCount * 8 + Math.max(0, Math.min(100, confidence || 0)) / 10;
+  }
+
+  async function recognizeBestNutrition(sourceCanvas, multiPass = true) {
+    const worker = await getOCRWorker();
+    const variants = makeOCRVariants(sourceCanvas, multiPass);
+    let best = { result: {}, score: -1, text: "" };
+    for (const variant of variants) {
+      const { data } = await worker.recognize(variant);
+      const result = readNutritionFacts(data?.text || "");
+      const score = scoreNutritionResult(result, data?.confidence || 0);
+      if (score > best.score) best = { result, score, text: data?.text || "" };
+      if ([result.totalFat, result.carbs, result.protein].every(Boolean)) break;
+    }
+    return best;
+  }
+
+  // Process the full camera frame. The OCR engine creates enhanced copies for recognition.
+  function drawVideoToCanvas() {
+    const w = scanVideo.videoWidth || 1280, h = scanVideo.videoHeight || 720;
+    if (!w || !h) return false;
+    scanCanvas.width = w; scanCanvas.height = h;
+    const ctx = scanCanvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(scanVideo, 0, 0, w, h);
+    return true;
+  }
+
+  function applyNutritionResult(n) {
+    const toGrams = x => x && Number.isFinite(x.value) ? Math.round(x.value * 10) / 10 : null;
+    if (toGrams(n.protein) != null) proteinInput.value = toGrams(n.protein);
+    if (toGrams(n.carbs) != null) carbsInput.value = toGrams(n.carbs);
+    if (toGrams(n.totalFat) != null) fatInput.value = toGrams(n.totalFat);
+
+    const fields = [
+      ["Calories", n.calories, "cal"], ["Total Fat", n.totalFat, "g"],
+      ["Saturated Fat", n.saturatedFat, "g"], ["Trans Fat", n.transFat, "g"],
+      ["Cholesterol", n.cholesterol, "mg"], ["Sodium", n.sodium, "mg"],
+      ["Total Carbs", n.carbs, "g"], ["Fiber", n.fiber, "g"],
+      ["Total Sugars", n.totalSugars, "g"], ["Added Sugars", n.addedSugars, "g"],
+      ["Protein", n.protein, "g"]
+    ];
+    const found = fields.filter(([, v]) => v).map(([label, v, unit]) => `${label}: ${v.value}${v.unit || unit}`);
+    if (n.servingInfo) found.unshift(n.servingInfo);
+    setScanDetails(found.length ? `LIVE DETECTION — PER SERVING\n${found.join("  ·  ")}\n\nReview the three macro fields below the camera before adding.` : "Looking for Nutrition Facts text… keep the full panel in view.");
+    if (found.length) setScanStatus("Nutrition label detected. Macro fields are updating per serving.");
+    return found.length;
+  }
+
+  async function recognizeCurrentFrame() {
+    if (ocrBusy || !scanRunning || !scanStream) return;
+    if (!drawVideoToCanvas()) return;
+    ocrBusy = true;
+    try {
+      const { result } = await recognizeBestNutrition(scanCanvas, false);
+      const signature = JSON.stringify(result);
+      if (signature !== lastOcrSignature) {
+        lastOcrSignature = signature;
+        if (!applyNutritionResult(result)) setScanStatus("LIVE SCANNING — move the full Nutrition Facts panel into view.");
+      }
     } catch (e) {
       console.error(e);
-      setScanStatus("OCR failed. Try UPLOAD.");
-    } finally {
-      ocrBusy = false;
-    }
+      setScanStatus("OCR hiccup. Hold the label steady or use UPLOAD PHOTO.");
+    } finally { ocrBusy = false; }
+  }
+
+  async function startLiveOCR() {
+    if (scanRunning) return;
+    if (!await startScanCamera()) return;
+    scanRunning = true;
+    lastOcrSignature = "";
+    setScanStatus("Starting live Nutrition Facts reader…");
+    try { await getOCRWorker(); }
+    catch (e) { console.error(e); scanRunning = false; setScanStatus("OCR library failed to load. Try refreshing."); return; }
+    setScanStatus("LIVE SCANNING — hold the Nutrition Facts panel steady.");
+    liveOcrTimer = setInterval(recognizeCurrentFrame, 1500);
+    recognizeCurrentFrame();
   }
 
   async function loadImageFileToCanvas(fileOrBlob) {
-    const img = new Image();
-    const url = URL.createObjectURL(fileOrBlob);
-    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-
-    scanCanvas.width = img.naturalWidth;
-    scanCanvas.height = img.naturalHeight;
-    scanCanvas.getContext("2d").drawImage(img, 0, 0);
-
-    URL.revokeObjectURL(url);
+    const img = new Image(), url = URL.createObjectURL(fileOrBlob);
+    try {
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      scanCanvas.width = img.naturalWidth; scanCanvas.height = img.naturalHeight;
+      scanCanvas.getContext("2d").drawImage(img, 0, 0);
+    } finally { URL.revokeObjectURL(url); }
   }
 
-  // Scanner UI wiring
+  async function runOCRFromCanvas() {
+    if (ocrBusy) return;
+    ocrBusy = true;
+    try {
+      setScanStatus("Reading Nutrition Facts photo…");
+      const { result } = await recognizeBestNutrition(scanCanvas, true);
+      lastOcrSignature = JSON.stringify(result);
+      if (!applyNutritionResult(result)) setScanStatus("No Nutrition Facts detected. Try a clearer, closer photo.");
+      else setScanStatus("Label read complete. Values shown are per serving; review before adding.");
+    } catch (e) { console.error(e); setScanStatus("OCR failed. Try a clearer photo."); }
+    finally { ocrBusy = false; }
+  }
+
   scanBtn?.addEventListener("click", openScanModal);
   scanCloseBtn?.addEventListener("click", closeScanModal);
-  scanTabBarcode?.addEventListener("click", () => setScanMode("barcode"));
-  scanTabOCR?.addEventListener("click", () => setScanMode("ocr"));
-
   scanActionBtn?.addEventListener("click", async () => {
-    if (scanMode === "barcode") {
-      await startBarcodeScan();
+    if (scanRunning) {
+      stopLiveOCR();
+      setScanStatus("Live scanning paused. Press RESUME LIVE to continue.");
+      scanActionBtn.textContent = "RESUME LIVE";
     } else {
-      await startScanCamera();
-
-      const track = scanStream?.getVideoTracks?.()[0];
-
-      if (track && window.ImageCapture) {
-        try {
-          const imageCapture = new ImageCapture(track);
-          const blob = await imageCapture.takePhoto(); // higher-res still
-          await loadImageFileToCanvas(blob);
-        } catch (err) {
-          // fallback to a video frame
-          drawVideoToCanvas();
-        }
-      } else {
-        drawVideoToCanvas();
-      }
-
-      stopScanCamera(); // frees camera during OCR (helps iOS)
-      await runOCRFromCanvas();
+      scanActionBtn.textContent = "PAUSE LIVE";
+      await startLiveOCR();
     }
   });
-
   scanUploadBtn?.addEventListener("click", () => scanPhotoInput.click());
-  scanPhotoInput?.addEventListener("change", async (e) => {
+  scanPhotoInput?.addEventListener("change", async e => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     try {
-      setScanStatus("Loading photo…");
+      stopLiveOCR();
+      scanActionBtn.textContent = "RESUME LIVE";
+      setScanStatus("Loading Nutrition Facts photo…");
       await loadImageFileToCanvas(file);
       await runOCRFromCanvas();
-    } catch (err) {
-      console.error(err);
-      setScanStatus("Upload failed. Try a clearer image.");
-    } finally {
-      scanPhotoInput.value = "";
-    }
+    } catch (err) { console.error(err); setScanStatus("Upload failed. Try another image."); }
+    finally { scanPhotoInput.value = ""; }
   });
+
+  // Keep the OCR worker available while the page is open; terminate on page exit.
+  window.addEventListener("beforeunload", () => { try { ocrWorker?.terminate(); } catch {} });
 
   // Initialization is handled by the account/session script below.
 </script>
