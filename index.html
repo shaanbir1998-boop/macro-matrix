@@ -1098,12 +1098,42 @@
 
   async function recognizeBestNutrition(sourceCanvas, multiPass = true) {
     const worker = await getOCRWorker();
-    const variants = makeOCRVariants(sourceCanvas, multiPass);
-    // Tall, narrow Nutrition Facts panels are often arranged as one long column.
-    // SINGLE_COLUMN complements block and sparse-text modes for that layout.
-    const modes = multiPass
-      ? [Tesseract.PSM?.SINGLE_BLOCK ?? "6", Tesseract.PSM?.SINGLE_COLUMN ?? "4", Tesseract.PSM?.SPARSE_TEXT ?? "11", Tesseract.PSM?.AUTO ?? "3"]
-      : [Tesseract.PSM?.SINGLE_BLOCK ?? "6", Tesseract.PSM?.SINGLE_COLUMN ?? "4", Tesseract.PSM?.SPARSE_TEXT ?? "11"];
+
+    // LIVE MODE: use one lightweight, resized image first. The previous live
+    // path ran several OCR modes over both the original and enhanced full-size
+    // frame on every cycle, which caused noticeable lag.
+    if (!multiPass) {
+      const fastCanvas = document.createElement("canvas");
+      const maxSide = 1280;
+      const scale = Math.min(1, maxSide / Math.max(sourceCanvas.width, sourceCanvas.height));
+      fastCanvas.width = Math.max(1, Math.round(sourceCanvas.width * scale));
+      fastCanvas.height = Math.max(1, Math.round(sourceCanvas.height * scale));
+      const fctx = fastCanvas.getContext("2d", { willReadFrequently: true });
+      fctx.imageSmoothingEnabled = true;
+      fctx.imageSmoothingQuality = "high";
+      fctx.drawImage(sourceCanvas, 0, 0, fastCanvas.width, fastCanvas.height);
+
+      let best = { result: {}, score: -1, text: "" };
+      const runMode = async mode => {
+        await worker.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: "1", user_defined_dpi: "240" });
+        const { data } = await worker.recognize(fastCanvas);
+        const result = readNutritionFacts(data?.text || "");
+        const score = scoreNutritionResult(result, data?.confidence || 0);
+        if (score > best.score) best = { result, score, text: data?.text || "" };
+        return [result.totalFat, result.carbs, result.protein].every(v => v !== null && v !== undefined);
+      };
+
+      // Most US labels are structured rows. Try the fast block mode first,
+      // then the column mode for tall/narrow vertical labels only if needed.
+      if (await runMode(Tesseract.PSM?.SINGLE_BLOCK ?? "6")) return best;
+      if (await runMode(Tesseract.PSM?.SINGLE_COLUMN ?? "4")) return best;
+      return best;
+    }
+
+    // PHOTO UPLOAD MODE retains the more thorough enhancement, threshold,
+    // alternate segmentation, and rotated-image fallbacks.
+    const variants = makeOCRVariants(sourceCanvas, true);
+    const modes = [Tesseract.PSM?.SINGLE_BLOCK ?? "6", Tesseract.PSM?.SINGLE_COLUMN ?? "4", Tesseract.PSM?.SPARSE_TEXT ?? "11", Tesseract.PSM?.AUTO ?? "3"];
     let best = { result: {}, score: -1, text: "" };
     const scanVariants = async list => {
       for (const variant of list) {
@@ -1118,11 +1148,7 @@
       }
       return false;
     };
-    // First try the normal upright image. This keeps live scanning responsive.
-    const complete = await scanVariants(variants);
-    if (complete) return best;
-    // If the upright pass misses one or more macros, try both sideways
-    // orientations. This helps with portrait/rotated package photos and labels.
+    if (await scanVariants(variants)) return best;
     await scanVariants(makeRotatedOCRVariants(sourceCanvas));
     return best;
   }
@@ -1184,7 +1210,7 @@
     try { await getOCRWorker(); }
     catch (e) { console.error(e); scanRunning = false; setScanStatus("OCR library failed to load. Try refreshing."); return; }
     setScanStatus("LIVE SCANNING — hold the Nutrition Facts panel steady.");
-    liveOcrTimer = setInterval(recognizeCurrentFrame, 1500);
+    liveOcrTimer = setInterval(recognizeCurrentFrame, 2200);
     recognizeCurrentFrame();
   }
 
