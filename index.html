@@ -1020,27 +1020,34 @@
   }
 
   function readNutritionFacts(raw) {
-    const lines = (raw || "").replace(/\u00A0/g, " ").split(/\r?\n/)
+    // OCR sometimes places several nutrient rows on one line, adds stray
+    // characters before labels, or separates a label from its value.
+    const lines = (raw || "").replace(/\u00A0/g, " ").replace(/\r/g, "\n")
+      .split(/\n+/)
       .map(x => x.replace(/[|]/g, " ").replace(/[•·]/g, " ").replace(/\s+/g, " ").trim())
       .filter(Boolean);
 
-    // Match a nutrient name first, then read the first number following that name.
-    // This avoids accidentally using a nearby % Daily Value or a child nutrient.
-    const findValue = (patterns, defaultUnit, nextLine = true) => {
+    const parseNumber = text => {
+      // Prefer a value followed by its unit. This avoids grabbing % Daily Value.
+      const m = text.match(/(?:^|\s)(\d{1,4}(?:[.,]\d+)?)\s*(kcal|calories?|mg|mcg|µg|g)(?=\s|$|[%])/i)
+        || text.match(/^\s*(\d{1,4}(?:[.,]\d+)?)(?=\s|$)/);
+      if (!m) return null;
+      const value = Number(m[1].replace(",", "."));
+      return Number.isFinite(value) ? { value, unit: (m[2] || "g").toLowerCase() } : null;
+    };
+
+    const findValue = (patterns, defaultUnit, allowNextLine = true) => {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         for (const pattern of patterns) {
-          const match = line.match(pattern);
+          const match = pattern.exec(line);
           if (!match) continue;
-          let tail = line.slice(match.index + match[0].length).replace(/^\s*[:=\-]?\s*/, "");
-          let number = tail.match(/(?:^|\s)(\d{1,4}(?:[.,]\d+)?)\s*(kcal|calories?|mg|mcg|µg|g)?\b/i)
-            || tail.match(/^(\d{1,4}(?:[.,]\d+)?)(kcal|calories?|mg|mcg|µg|g)?\b/i);
-          if (!number && nextLine && lines[i + 1]) {
-            number = lines[i + 1].match(/^\s*(\d{1,4}(?:[.,]\d+)?)\s*(kcal|calories?|mg|mcg|µg|g)?\b/i);
-          }
-          if (number) {
-            const value = Number(number[1].replace(",", "."));
-            if (Number.isFinite(value)) return { value, unit: (number[2] || defaultUnit).toLowerCase() };
+          const tail = line.slice(match.index + match[0].length).replace(/^\s*[:=\-]?\s*/, "");
+          let found = parseNumber(tail);
+          if (!found && allowNextLine && lines[i + 1]) found = parseNumber(lines[i + 1]);
+          if (found) {
+            if (!found.unit || !/^(kcal|calories?|mg|mcg|µg|g)$/i.test(found.unit)) found.unit = defaultUnit;
+            return found;
           }
         }
       }
@@ -1048,19 +1055,19 @@
     };
 
     const out = {
-      calories: findValue([/^calories\b/i, /^energy\b/i], "cal"),
-      totalFat: findValue([/^total\s+fat\b/i, /^fat\b/i], "g"),
-      saturatedFat: findValue([/^saturated\s+fat\b/i, /^sat\.?\s*fat\b/i], "g"),
-      transFat: findValue([/^trans\s+fat\b/i], "g"),
-      cholesterol: findValue([/^cholesterol\b/i], "mg"),
-      sodium: findValue([/^sodium\b/i], "mg"),
-      carbs: findValue([/^total\s+carbohydrate\b/i, /^total\s+carbs?\b/i, /^carbohydrate\b/i], "g"),
-      fiber: findValue([/^dietary\s+fiber\b/i, /^fiber\b/i], "g"),
-      totalSugars: findValue([/^total\s+sugars?\b/i, /^sugars?\b/i], "g"),
-      addedSugars: findValue([/^includes?\s+.*?added\s+sugars?\b/i, /^added\s+sugars?\b/i], "g"),
-      protein: findValue([/^protein\b/i], "g")
+      calories: findValue([/(?:^|[^a-z])calories?\b/i, /(?:^|[^a-z])energy\b/i], "cal"),
+      totalFat: findValue([/(?:^|[^a-z])total\s+fat\b/i, /^fat\b/i], "g"),
+      saturatedFat: findValue([/(?:^|[^a-z])saturated\s+fat\b/i, /(?:^|[^a-z])sat\.?\s*fat\b/i], "g"),
+      transFat: findValue([/(?:^|[^a-z])trans\s+fat\b/i], "g"),
+      cholesterol: findValue([/(?:^|[^a-z])cholesterol\b/i], "mg"),
+      sodium: findValue([/(?:^|[^a-z])sodium\b/i], "mg"),
+      carbs: findValue([/(?:^|[^a-z])total\s+carbohydrates?\b/i, /(?:^|[^a-z])total\s+carbs?\b/i, /(?:^|[^a-z])carbohydrates?\b/i], "g"),
+      fiber: findValue([/(?:^|[^a-z])dietary\s+fiber\b/i, /(?:^|[^a-z])fiber\b/i], "g"),
+      totalSugars: findValue([/(?:^|[^a-z])total\s+sugars?\b/i, /(?:^|[^a-z])sugars?\b/i], "g"),
+      addedSugars: findValue([/(?:^|[^a-z])includes?\s+.*?added\s+sugars?\b/i, /(?:^|[^a-z])added\s+sugars?\b/i], "g"),
+      protein: findValue([/(?:^|[^a-z])protein\b/i], "g")
     };
-    const servingIndex = lines.findIndex(x => /^serving\s+size\b/i.test(x));
+    const servingIndex = lines.findIndex(x => /(?:^|[^a-z])serving\s+size\b/i.test(x));
     if (servingIndex >= 0) out.servingInfo = lines[servingIndex];
     return out;
   }
