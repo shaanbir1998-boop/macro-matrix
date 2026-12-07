@@ -9,13 +9,15 @@
   <title>My Workout — Macro Matrix</title>
   <meta name="theme-color" content="#000000">
   <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet">
 
   <style>
     :root{
-      --mm-silhouette: #000000;
-      --mm-stalactite: #E6E7E8;
-      --mm-secret: #A7B0B8;
-      --mm-bluebird: #F27D9B;
+      /* Macro Matrix Pantone-inspired palette */
+      --mm-silhouette: #000000; /* Pantone Black 6 C-inspired */
+      --mm-stalactite: #E6E7E8; /* Stalactite */
+      --mm-secret: #A7B0B8;     /* Secret Spaces */
+      --mm-bluebird: #F27D9B;   /* Rosy Future */
     }
 
     body{
@@ -162,6 +164,138 @@
     .mm-equipment-select{
       min-height: 145px;
     }
+
+    /* Full-screen circular workout timer */
+    #timerScreen{
+      position:fixed;
+      inset:0;
+      z-index:10000;
+      background:var(--mm-silhouette);
+      color:var(--mm-stalactite);
+      display:flex;
+      flex-direction:column;
+      padding:calc(18px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));
+      overflow-y:auto;
+    }
+    #timerScreen.hidden{display:none !important;}
+    #timerScreen .text-sm,
+    #timerScreen .mm-timer-field label,
+    #timerScreen h2{color:var(--mm-secret);}
+
+    .mm-timer-panel{
+      width:100%;
+      max-width:520px;
+      margin:auto;
+      display:flex;
+      flex-direction:column;
+      gap:22px;
+    }
+    .mm-timer-field label{
+      display:block;
+      font-size:11px;
+      letter-spacing:.12em;
+      margin-bottom:6px;
+    }
+    .mm-timer-field input,
+    .mm-timer-field select{width:100%;padding:10px;}
+    .mm-timer-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+
+    /* Circular digital clock */
+    .mm-clock-wrap{
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      width:100%;
+      margin:12px auto;
+    }
+    .mm-clock{
+      position:relative;
+      width:min(72vw,290px);
+      aspect-ratio:1;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+    }
+    .mm-clock svg{
+      position:absolute;
+      inset:0;
+      width:100%;
+      height:100%;
+      transform:rotate(-90deg);
+    }
+    .mm-clock-track{
+      fill:none;
+      stroke:rgba(230,231,232,.16);
+      stroke-width:7;
+    }
+    .mm-clock-progress{
+      fill:none;
+      stroke:var(--mm-bluebird);
+      stroke-width:7;
+      stroke-linecap:round;
+      stroke-dasharray:565.49;
+      stroke-dashoffset:0;
+      transition:stroke-dashoffset .2s linear;
+      filter:drop-shadow(0 0 5px rgba(242,125,155,.3));
+    }
+    .mm-clock-center{
+      position:relative;
+      z-index:2;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      width:78%;
+      height:78%;
+    }
+    .mm-timer-display{
+      color:var(--mm-bluebird);
+      font-family:'Orbitron','Courier New',monospace;
+      font-size:clamp(2.8rem,12vw,4.2rem);
+      font-weight:700;
+      line-height:1;
+      letter-spacing:.02em;
+      font-variant-numeric:tabular-nums;
+      text-align:center;
+      white-space:nowrap;
+      text-shadow:0 0 12px rgba(242,125,155,.22);
+    }
+
+    .mm-timer-control{
+      width:100%;
+      padding:14px;
+      border:1px solid var(--mm-stalactite);
+      background:transparent;
+      color:var(--mm-stalactite);
+      font:inherit;
+      letter-spacing:.12em;
+      text-transform:uppercase;
+    }
+    .mm-timer-control.primary{
+      background:var(--mm-bluebird);
+      border-color:var(--mm-bluebird);
+      color:var(--mm-silhouette);
+      font-weight:bold;
+    }
+    .mm-timer-control:focus-visible{
+      outline:2px solid var(--mm-bluebird);
+      outline-offset:3px;
+    }
+    .mm-timer-control:active{opacity:.82;}
+    #timerScreen input:focus,
+    #timerScreen select:focus{
+      border-color:var(--mm-bluebird) !important;
+      box-shadow:0 0 0 1px var(--mm-bluebird);
+    }
+    #timerScreen input[type="checkbox"]{accent-color:var(--mm-bluebird);}
+
+    @media(max-height:650px){
+      .mm-clock{width:min(55vw,220px);}
+      .mm-timer-display{font-size:clamp(2.4rem,10vw,3.5rem);}
+      #timerScreen{
+        padding-top:calc(10px + env(safe-area-inset-top));
+        gap:10px;
+      }
+    }
   </style>
 </head>
 
@@ -182,9 +316,12 @@
         </div>
       </div>
 
-      <a href="/index.html" class="mm-btn border border-white px-3 py-2 text-sm rounded-lg inline-flex items-center justify-center">
-        ← BACK
-      </a>
+      <div class="flex flex-col gap-2 items-stretch">
+        <a href="/index.html" class="mm-btn border border-white px-3 py-2 text-sm rounded-lg inline-flex items-center justify-center">
+          ← BACK
+        </a>
+        <button id="openTimerBtn" type="button" class="mm-mini mm-btn w-full">⏱ TIMER</button>
+      </div>
     </div>
 
     <!-- Week Controls -->
@@ -383,6 +520,79 @@
         </div>
       </div>
     </div>
+
+
+    <!-- Full-screen Circular Workout Timer -->
+    <section id="timerScreen" class="hidden" aria-label="Workout timer">
+      <div class="flex items-center justify-between w-full max-w-xl mx-auto">
+        <div class="text-sm tracking-widest">MACRO MATRIX / TIMER</div>
+        <button id="closeTimerBtn" class="mm-mini" type="button">← BACK</button>
+      </div>
+
+      <div class="mm-timer-panel">
+        <div id="timerSetup">
+          <div class="text-center mb-5">
+            <div class="mm-chip inline-block">WORKOUT TIMER</div>
+            <h2 class="text-xl tracking-widest mt-3">SET YOUR TIMER</h2>
+          </div>
+
+          <div class="mm-timer-field mb-4">
+            <label for="timerType">TIMER MODE</label>
+            <select id="timerType">
+              <option value="countdown">COUNTDOWN</option>
+              <option value="stopwatch">STOPWATCH</option>
+            </select>
+          </div>
+
+          <div id="timerDurationFields" class="mm-timer-grid">
+            <div class="mm-timer-field">
+              <label for="timerMinutes">MINUTES</label>
+              <input id="timerMinutes" type="number" min="0" max="999" value="5" inputmode="numeric">
+            </div>
+            <div class="mm-timer-field">
+              <label for="timerSeconds">SECONDS</label>
+              <input id="timerSeconds" type="number" min="0" max="59" value="0" inputmode="numeric">
+            </div>
+          </div>
+
+          <div class="border border-white p-3 mt-5">
+            <label class="flex items-center gap-3 text-sm">
+              <input id="timerSoundEnabled" type="checkbox" checked>
+              <span>PLAY SOUND WHEN TIMER ENDS</span>
+            </label>
+          </div>
+
+          <button id="startTimerBtn" type="button" class="mm-timer-control primary mt-5">START TIMER</button>
+        </div>
+
+        <div id="timerRunning" class="hidden text-center">
+          <div class="mm-clock-wrap">
+            <div class="mm-clock">
+              <svg viewBox="0 0 200 200" aria-hidden="true">
+                <circle class="mm-clock-track" cx="100" cy="100" r="90"></circle>
+                <circle id="timerCircleProgress" class="mm-clock-progress" cx="100" cy="100" r="90"></circle>
+              </svg>
+              <div class="mm-clock-center">
+                <div id="timerDisplay" class="mm-timer-display" role="timer" aria-live="off">05:00</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mt-4">
+            <button id="pauseTimerBtn" type="button" class="mm-timer-control primary">PAUSE</button>
+            <button id="resetTimerBtn" type="button" class="mm-timer-control">RESET</button>
+          </div>
+          <button id="finishTimerBtn" type="button" class="mm-timer-control mt-3">END TIMER</button>
+        </div>
+
+        <div id="timerComplete" class="hidden text-center">
+          <div class="mm-chip inline-block">COMPLETE</div>
+          <div class="text-3xl tracking-widest mt-5">NICE WORK.</div>
+          <p class="text-sm text-gray-400 mt-3">Your timer has finished.</p>
+          <button id="timerAgainBtn" type="button" class="mm-timer-control primary mt-7">SET ANOTHER TIMER</button>
+        </div>
+      </div>
+    </section>
 
     <div class="text-xs text-gray-500 mt-6 text-center border-t border-white pt-3">
       © 2026 Shaan Bir — Macro Matrix — MIT License
@@ -1870,6 +2080,246 @@
 
       alert("Workout saved to your calendar.");
     });
+
+
+  // =====================================
+  // FULL-SCREEN CIRCULAR WORKOUT TIMER
+  // =====================================
+
+  const timerScreen = document.getElementById("timerScreen");
+  const timerType = document.getElementById("timerType");
+  const timerSetup = document.getElementById("timerSetup");
+  const timerRunning = document.getElementById("timerRunning");
+  const timerComplete = document.getElementById("timerComplete");
+  const timerDisplay = document.getElementById("timerDisplay");
+  const timerCircleProgress = document.getElementById("timerCircleProgress");
+
+  const TIMER_CIRCUMFERENCE = 2 * Math.PI * 90;
+
+  let timerIntervalId = null;
+  let timerMode = "countdown";
+  let timerTotal = 0;
+  let timerRemaining = 0;
+  let timerStartedAt = 0;
+  let timerPaused = false;
+  let timerCompleted = false;
+  let audioContext = null;
+
+  function showTimerPanel(panel){
+    [timerSetup, timerRunning, timerComplete].forEach(p => p.classList.add("hidden"));
+    panel.classList.remove("hidden");
+  }
+
+  function openTimer(){
+    stopTimerLoop();
+    timerScreen.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    timerPaused = false;
+    timerCompleted = false;
+    showTimerPanel(timerSetup);
+    updateTimerFields();
+  }
+
+  function closeTimer(){
+    stopTimerLoop();
+    timerScreen.classList.add("hidden");
+    document.body.style.overflow = "";
+  }
+
+  function stopTimerLoop(){
+    if(timerIntervalId !== null){
+      clearInterval(timerIntervalId);
+      timerIntervalId = null;
+    }
+  }
+
+  function updateTimerFields(){
+    const isStopwatch = timerType.value === "stopwatch";
+    document.getElementById("timerDurationFields").classList.toggle("hidden", isStopwatch);
+  }
+
+  function formatTimerTime(seconds){
+    seconds = Math.max(0, Math.ceil(seconds));
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    if(hours > 0){
+      return `${String(hours).padStart(2,"0")}:${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+    }
+    return `${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+  }
+
+  function updateTimerCircle(progress){
+    const safeProgress = Math.min(1, Math.max(0, progress));
+    const offset = TIMER_CIRCUMFERENCE * (1 - safeProgress);
+    timerCircleProgress.style.strokeDasharray = TIMER_CIRCUMFERENCE;
+    timerCircleProgress.style.strokeDashoffset = offset;
+  }
+
+  function renderTimer(){
+    timerDisplay.textContent = formatTimerTime(timerRemaining);
+    const progress = timerMode === "countdown"
+      ? (timerTotal > 0 ? timerRemaining / timerTotal : 0)
+      : 1;
+    updateTimerCircle(progress);
+  }
+
+  function playTimerAlert(){
+    if(!document.getElementById("timerSoundEnabled").checked) return;
+    try{
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if(!AudioContextClass) return;
+      audioContext = audioContext || new AudioContextClass();
+      if(audioContext.state === "suspended") audioContext.resume();
+
+      // Bright, repeated wrestling-style bell: three quick metallic strikes,
+      // a short pause, then three more strikes.
+      const now = audioContext.currentTime;
+      const strikeSpacing = 0.19;
+      const roundGap = 0.62;
+      const strikeTimes = [0, strikeSpacing, strikeSpacing * 2,
+        strikeSpacing * 2 + roundGap,
+        strikeSpacing * 3 + roundGap,
+        strikeSpacing * 4 + roundGap];
+
+      strikeTimes.forEach((delay, index) => {
+        const startAt = now + delay;
+        const strikeGain = audioContext.createGain();
+        const volume = index === 0 || index === 3 ? 0.22 : 0.17;
+        strikeGain.gain.setValueAtTime(0.0001, startAt);
+        strikeGain.gain.exponentialRampToValueAtTime(volume, startAt + 0.008);
+        strikeGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.42);
+        strikeGain.connect(audioContext.destination);
+
+        // Layered high partials create a sharper, metallic bell character.
+        [
+          { frequency: 1174.66, level: 1.0, decay: 0.34 },
+          { frequency: 1760.00, level: 0.48, decay: 0.27 },
+          { frequency: 2349.32, level: 0.22, decay: 0.20 }
+        ].forEach(partial => {
+          const oscillator = audioContext.createOscillator();
+          const partialGain = audioContext.createGain();
+          oscillator.type = "sine";
+          oscillator.frequency.setValueAtTime(partial.frequency, startAt);
+          partialGain.gain.setValueAtTime(partial.level, startAt);
+          partialGain.gain.exponentialRampToValueAtTime(0.0001, startAt + partial.decay);
+          oscillator.connect(partialGain);
+          partialGain.connect(strikeGain);
+          oscillator.start(startAt);
+          oscillator.stop(startAt + 0.44);
+        });
+      });
+    }catch(error){
+      console.warn("Timer sound unavailable", error);
+    }
+  }
+
+  function finishTimer(){
+    stopTimerLoop();
+    timerRemaining = 0;
+    timerPaused = false;
+    timerCompleted = true;
+    renderTimer();
+    showTimerPanel(timerComplete);
+    playTimerAlert();
+  }
+
+  function startTimerLoop(){
+    stopTimerLoop();
+    timerStartedAt = Date.now();
+
+    timerIntervalId = setInterval(() => {
+      if(timerMode === "countdown"){
+        timerRemaining = Math.max(0, timerTotal - (Date.now() - timerStartedAt) / 1000);
+        renderTimer();
+        if(timerRemaining <= 0) finishTimer();
+      }else{
+        timerRemaining = (Date.now() - timerStartedAt) / 1000;
+        renderTimer();
+      }
+    }, 100);
+  }
+
+  function startWorkoutTimer(){
+    stopTimerLoop();
+    timerMode = timerType.value;
+    timerPaused = false;
+    timerCompleted = false;
+
+    if(timerMode === "countdown"){
+      const minutes = Math.max(0, Number(document.getElementById("timerMinutes").value) || 0);
+      const seconds = Math.max(0, Number(document.getElementById("timerSeconds").value) || 0);
+      timerTotal = minutes * 60 + seconds;
+      if(timerTotal <= 0){
+        alert("Set a timer longer than zero seconds.");
+        return;
+      }
+      timerRemaining = timerTotal;
+    }else{
+      timerTotal = 0;
+      timerRemaining = 0;
+    }
+
+    document.getElementById("pauseTimerBtn").textContent = "PAUSE";
+    showTimerPanel(timerRunning);
+    renderTimer();
+    startTimerLoop();
+  }
+
+  function toggleTimerPause(){
+    if(timerCompleted) return;
+
+    if(!timerPaused){
+      if(timerMode === "countdown"){
+        timerRemaining = Math.max(0, timerTotal - (Date.now() - timerStartedAt) / 1000);
+      }else{
+        timerRemaining = (Date.now() - timerStartedAt) / 1000;
+      }
+      stopTimerLoop();
+      timerPaused = true;
+      document.getElementById("pauseTimerBtn").textContent = "RESUME";
+      renderTimer();
+      return;
+    }
+
+    timerPaused = false;
+    document.getElementById("pauseTimerBtn").textContent = "PAUSE";
+    timerStartedAt = timerMode === "countdown"
+      ? Date.now() - (timerTotal - timerRemaining) * 1000
+      : Date.now() - timerRemaining * 1000;
+
+    timerIntervalId = setInterval(() => {
+      if(timerMode === "countdown"){
+        timerRemaining = Math.max(0, timerTotal - (Date.now() - timerStartedAt) / 1000);
+        renderTimer();
+        if(timerRemaining <= 0) finishTimer();
+      }else{
+        timerRemaining = (Date.now() - timerStartedAt) / 1000;
+        renderTimer();
+      }
+    }, 100);
+  }
+
+  function resetWorkoutTimer(){
+    stopTimerLoop();
+    timerPaused = false;
+    timerCompleted = false;
+    showTimerPanel(timerSetup);
+    updateTimerFields();
+  }
+
+  document.getElementById("openTimerBtn").addEventListener("click", openTimer);
+  document.getElementById("closeTimerBtn").addEventListener("click", closeTimer);
+  document.getElementById("startTimerBtn").addEventListener("click", startWorkoutTimer);
+  document.getElementById("pauseTimerBtn").addEventListener("click", toggleTimerPause);
+  document.getElementById("resetTimerBtn").addEventListener("click", resetWorkoutTimer);
+  document.getElementById("finishTimerBtn").addEventListener("click", resetWorkoutTimer);
+  document.getElementById("timerAgainBtn").addEventListener("click", resetWorkoutTimer);
+  timerType.addEventListener("change", updateTimerFields);
+
+  document.addEventListener("keydown", event => {
+    if(event.key === "Escape" && !timerScreen.classList.contains("hidden")) closeTimer();
+  });
 
   // ----------------------------
   // Initialize application
