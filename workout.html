@@ -248,7 +248,7 @@
       height:78%;
     }
     .mm-timer-display{
-      color:var(--mm-bluebird);
+      color:var(--mm-stalactite);
       font-family:'Orbitron','Courier New',monospace;
       font-size:clamp(2.8rem,12vw,4.2rem);
       font-weight:700;
@@ -257,7 +257,7 @@
       font-variant-numeric:tabular-nums;
       text-align:center;
       white-space:nowrap;
-      text-shadow:0 0 12px rgba(242,125,155,.22);
+      text-shadow:0 0 10px rgba(230,231,232,.12);
     }
 
     .mm-timer-control{
@@ -288,7 +288,100 @@
     }
     #timerScreen input[type="checkbox"]{accent-color:var(--mm-bluebird);}
 
+    /* Minimal touchscreen rotary timer */
+    .mm-rotary-wrap{
+      width:100%;
+      max-width:340px;
+      margin:18px auto 12px;
+      text-align:center;
+    }
+    .mm-rotary-dial{
+      width:min(82vw,320px);
+      aspect-ratio:1;
+      margin:auto;
+      position:relative;
+      touch-action:none;
+      user-select:none;
+      -webkit-user-select:none;
+    }
+    .mm-rotary-dial svg{
+      width:100%;
+      height:100%;
+      display:block;
+      overflow:visible;
+      touch-action:none;
+    }
+    .mm-dial-track{
+      fill:none;
+      stroke:rgba(230,231,232,.15);
+      stroke-width:10;
+    }
+    .mm-dial-progress{
+      fill:none;
+      stroke:var(--mm-bluebird);
+      stroke-width:10;
+      stroke-linecap:round;
+      filter:drop-shadow(0 0 5px rgba(242,125,155,.4));
+      pointer-events:none;
+    }
+    .mm-dial-inner-progress{
+      stroke:var(--mm-secret);
+      filter:drop-shadow(0 0 4px rgba(167,176,184,.4));
+    }
+    .mm-dial-knob{
+      fill:var(--mm-bluebird);
+      stroke:var(--mm-silhouette);
+      stroke-width:3;
+      pointer-events:none;
+    }
+    .mm-dial-inner-knob{fill:var(--mm-secret);}
+    .mm-dial-hit{
+      fill:none;
+      stroke:transparent;
+      stroke-width:22;
+      pointer-events:stroke;
+      cursor:grab;
+    }
+    .mm-dial-hit:active{cursor:grabbing;}
+    .mm-rotary-center{
+      position:absolute;
+      inset:29%;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      pointer-events:none;
+    }
+    .mm-rotary-time{
+      color:var(--mm-stalactite);
+      font-family:'Orbitron','Courier New',monospace;
+      font-size:clamp(2rem,9vw,3rem);
+      font-weight:700;
+      line-height:1.2;
+      font-variant-numeric:tabular-nums;
+      white-space:nowrap;
+    }
+    .mm-rotary-values{
+      display:flex;
+      justify-content:space-around;
+      gap:12px;
+      margin-top:10px;
+    }
+    .mm-rotary-value{
+      color:var(--mm-stalactite);
+      font-size:11px;
+      letter-spacing:.12em;
+    }
+    .mm-rotary-value strong{
+      display:block;
+      color:var(--mm-stalactite);
+      font-family:'Orbitron','Courier New',monospace;
+      font-size:18px;
+      margin-top:4px;
+    }
+
     @media(max-height:650px){
+      .mm-rotary-dial{width:min(65vw,240px);}
+      .mm-rotary-wrap{margin:8px auto;}
       .mm-clock{width:min(55vw,220px);}
       .mm-timer-display{font-size:clamp(2.4rem,10vw,3.5rem);}
       #timerScreen{
@@ -544,14 +637,34 @@
             </select>
           </div>
 
-          <div id="timerDurationFields" class="mm-timer-grid">
-            <div class="mm-timer-field">
-              <label for="timerMinutes">MINUTES</label>
-              <input id="timerMinutes" type="number" min="0" max="999" value="5" inputmode="numeric">
-            </div>
-            <div class="mm-timer-field">
-              <label for="timerSeconds">SECONDS</label>
-              <input id="timerSeconds" type="number" min="0" max="59" value="0" inputmode="numeric">
+          <div id="timerDurationFields">
+            <div class="mm-rotary-wrap">
+              <div class="mm-rotary-dial" id="rotaryDial">
+                <svg viewBox="0 0 220 220" aria-label="Rotary timer controls">
+                  <circle class="mm-dial-track" cx="110" cy="110" r="92" />
+                  <circle id="minuteProgress" class="mm-dial-progress" cx="110" cy="110" r="92"
+                    stroke-dasharray="578.05" stroke-dashoffset="548.75"
+                    transform="rotate(-90 110 110)" />
+                  <circle id="minuteKnob" class="mm-dial-knob" cx="110" cy="18" r="7" />
+
+                  <circle class="mm-dial-track" cx="110" cy="110" r="65" />
+                  <circle id="secondProgress" class="mm-dial-progress mm-dial-inner-progress" cx="110" cy="110" r="65"
+                    stroke-dasharray="408.41" stroke-dashoffset="408.41"
+                    transform="rotate(-90 110 110)" />
+                  <circle id="secondKnob" class="mm-dial-knob mm-dial-inner-knob" cx="110" cy="45" r="6" />
+
+                  <circle class="mm-dial-hit" data-dial="minutes" cx="110" cy="110" r="92" />
+                  <circle class="mm-dial-hit" data-dial="seconds" cx="110" cy="110" r="65" />
+                </svg>
+                <div class="mm-rotary-center">
+                  <div id="rotaryTimeDisplay" class="mm-rotary-time">05:00</div>
+                </div>
+              </div>
+
+              <div class="mm-rotary-values">
+                <div class="mm-rotary-value">MINUTES<strong id="rotaryMinuteValue">05</strong></div>
+                <div class="mm-rotary-value">SECONDS<strong id="rotarySecondValue">00</strong></div>
+              </div>
             </div>
           </div>
 
@@ -2095,6 +2208,17 @@
   const timerCircleProgress = document.getElementById("timerCircleProgress");
 
   const TIMER_CIRCUMFERENCE = 2 * Math.PI * 90;
+  const MINUTE_MAX = 99;
+  const SECOND_MAX = 59;
+  const MINUTE_RADIUS = 92;
+  const SECOND_RADIUS = 65;
+  const MINUTE_CIRCUMFERENCE = 2 * Math.PI * MINUTE_RADIUS;
+  const SECOND_CIRCUMFERENCE = 2 * Math.PI * SECOND_RADIUS;
+
+  let selectedMinutes = 5;
+  let selectedSeconds = 0;
+  let activeDial = null;
+  let activePointerId = null;
 
   let timerIntervalId = null;
   let timerMode = "countdown";
@@ -2140,7 +2264,78 @@
   function updateTimerFields(){
     const isStopwatch = timerType.value === "stopwatch";
     document.getElementById("timerDurationFields").classList.toggle("hidden", isStopwatch);
+    updateRotaryDial();
   }
+
+  function updateRotaryDial(){
+    const minuteAngle = (selectedMinutes / MINUTE_MAX) * Math.PI * 2;
+    const secondAngle = (selectedSeconds / SECOND_MAX) * Math.PI * 2;
+
+    const minuteOffset = MINUTE_CIRCUMFERENCE * (1 - selectedMinutes / MINUTE_MAX);
+    const minuteProgress = document.getElementById("minuteProgress");
+    minuteProgress.style.strokeDasharray = MINUTE_CIRCUMFERENCE;
+    minuteProgress.style.strokeDashoffset = minuteOffset;
+
+    const secondOffset = SECOND_CIRCUMFERENCE * (1 - selectedSeconds / SECOND_MAX);
+    const secondProgress = document.getElementById("secondProgress");
+    secondProgress.style.strokeDasharray = SECOND_CIRCUMFERENCE;
+    secondProgress.style.strokeDashoffset = secondOffset;
+
+    const minuteKnob = document.getElementById("minuteKnob");
+    minuteKnob.setAttribute("cx", 110 + MINUTE_RADIUS * Math.sin(minuteAngle));
+    minuteKnob.setAttribute("cy", 110 - MINUTE_RADIUS * Math.cos(minuteAngle));
+
+    const secondKnob = document.getElementById("secondKnob");
+    secondKnob.setAttribute("cx", 110 + SECOND_RADIUS * Math.sin(secondAngle));
+    secondKnob.setAttribute("cy", 110 - SECOND_RADIUS * Math.cos(secondAngle));
+
+    document.getElementById("rotaryTimeDisplay").textContent = `${pad2(selectedMinutes)}:${pad2(selectedSeconds)}`;
+    document.getElementById("rotaryMinuteValue").textContent = pad2(selectedMinutes);
+    document.getElementById("rotarySecondValue").textContent = pad2(selectedSeconds);
+  }
+
+  function setRotaryValue(dial, event){
+    const svg = document.querySelector("#rotaryDial svg");
+    const rect = svg.getBoundingClientRect();
+    if(!rect.width || !rect.height) return;
+
+    const x = (event.clientX - rect.left) * (220 / rect.width);
+    const y = (event.clientY - rect.top) * (220 / rect.height);
+    const dx = x - 110;
+    const dy = y - 110;
+
+    let angle = Math.atan2(dx, -dy);
+    if(angle < 0) angle += Math.PI * 2;
+    const fraction = angle / (Math.PI * 2);
+
+    if(dial === "minutes") selectedMinutes = Math.min(MINUTE_MAX, Math.round(fraction * MINUTE_MAX));
+    if(dial === "seconds") selectedSeconds = Math.min(SECOND_MAX, Math.round(fraction * SECOND_MAX));
+    updateRotaryDial();
+  }
+
+  const rotarySvg = document.querySelector("#rotaryDial svg");
+  rotarySvg.addEventListener("pointerdown", event => {
+    const target = event.target.closest?.("[data-dial]");
+    if(!target) return;
+    event.preventDefault();
+    activeDial = target.dataset.dial;
+    activePointerId = event.pointerId;
+    rotarySvg.setPointerCapture(event.pointerId);
+    setRotaryValue(activeDial, event);
+  });
+  rotarySvg.addEventListener("pointermove", event => {
+    if(activeDial === null || event.pointerId !== activePointerId) return;
+    event.preventDefault();
+    setRotaryValue(activeDial, event);
+  });
+  function releaseRotaryPointer(event){
+    if(activePointerId !== null && event.pointerId !== activePointerId) return;
+    activeDial = null;
+    activePointerId = null;
+  }
+  rotarySvg.addEventListener("pointerup", releaseRotaryPointer);
+  rotarySvg.addEventListener("pointercancel", releaseRotaryPointer);
+  rotarySvg.addEventListener("lostpointercapture", releaseRotaryPointer);
 
   function formatTimerTime(seconds){
     seconds = Math.max(0, Math.ceil(seconds));
@@ -2308,9 +2503,7 @@
     timerCompleted = false;
 
     if(timerMode === "countdown"){
-      const minutes = Math.max(0, Number(document.getElementById("timerMinutes").value) || 0);
-      const seconds = Math.max(0, Number(document.getElementById("timerSeconds").value) || 0);
-      timerTotal = minutes * 60 + seconds;
+      timerTotal = selectedMinutes * 60 + selectedSeconds;
       if(timerTotal <= 0){
         alert("Set a timer longer than zero seconds.");
         return;
@@ -2379,6 +2572,7 @@
   document.getElementById("finishTimerBtn").addEventListener("click", resetWorkoutTimer);
   document.getElementById("timerAgainBtn").addEventListener("click", resetWorkoutTimer);
   timerType.addEventListener("change", updateTimerFields);
+  updateRotaryDial();
 
   document.getElementById("timerSoundEnabled").addEventListener("change", event => {
     if(!event.target.checked){
