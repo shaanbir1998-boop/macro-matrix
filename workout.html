@@ -668,14 +668,10 @@
             </div>
           </div>
 
-          <div class="border border-white p-3 mt-5 space-y-3">
+          <div class="border border-white p-3 mt-5">
             <label class="flex items-center gap-3 text-sm">
               <input id="timerSoundEnabled" type="checkbox" checked>
               <span>PLAY SOUND WHEN TIMER ENDS</span>
-            </label>
-            <label class="flex items-center gap-3 text-sm">
-              <input id="timerNotificationEnabled" type="checkbox">
-              <span>NOTIFY WHEN TIMER ENDS</span>
             </label>
           </div>
 
@@ -2472,29 +2468,6 @@
     }
   }
 
-  async function sendTimerNotification(){
-    const enabled = document.getElementById("timerNotificationEnabled").checked;
-    if(!enabled || !("Notification" in window) || Notification.permission !== "granted") return;
-
-    const options = {
-      body: "Your workout timer has ended.",
-      tag: "macro-matrix-timer-complete",
-      renotify: true,
-      data: { url: window.location.href }
-    };
-
-    try{
-      if("serviceWorker" in navigator){
-        const registration = await navigator.serviceWorker.ready;
-        await registration.showNotification("MACRO MATRIX — TIMER COMPLETE", options);
-      }else{
-        new Notification("MACRO MATRIX — TIMER COMPLETE", options);
-      }
-    }catch(error){
-      console.warn("Timer notification could not be displayed", error);
-    }
-  }
-
   function finishTimer(){
     stopTimerLoop();
     timerRemaining = 0;
@@ -2503,7 +2476,6 @@
     renderTimer();
     showTimerPanel(timerComplete);
     playTimerAlert();
-    sendTimerNotification();
   }
 
   function startTimerLoop(){
@@ -2522,43 +2494,7 @@
     }, 100);
   }
 
-  function requestTimerNotificationPermission(){
-    const toggle = document.getElementById("timerNotificationEnabled");
-    const status = document.getElementById("timerNotificationStatus");
-    if(!toggle.checked) return;
-
-    if(!("Notification" in window)){
-      status.textContent = "Notifications are not supported in this browser.";
-      toggle.checked = false;
-      return;
-    }
-
-    if(Notification.permission === "granted"){
-      status.textContent = "Timer notifications are enabled.";
-      return;
-    }
-
-    if(Notification.permission === "denied"){
-      status.textContent = "Notifications are blocked. Enable them in iPhone Settings.";
-      toggle.checked = false;
-      return;
-    }
-
-    // Called directly from the START TIMER tap so iOS can show its permission prompt.
-    Notification.requestPermission().then(permission => {
-      if(permission === "granted") status.textContent = "Timer notifications are enabled.";
-      else {
-        status.textContent = "Notifications were not allowed.";
-        toggle.checked = false;
-      }
-    }).catch(() => {
-      status.textContent = "Could not request notification permission.";
-      toggle.checked = false;
-    });
-  }
-
   function startWorkoutTimer(){
-    requestTimerNotificationPermission();
     prepareTimerAudio();
     stopTimerAlert();
     stopTimerLoop();
@@ -2637,11 +2573,6 @@
   document.getElementById("timerAgainBtn").addEventListener("click", resetWorkoutTimer);
   timerType.addEventListener("change", updateTimerFields);
   updateRotaryDial();
-  if("Notification" in window && Notification.permission === "granted") {
-    document.getElementById("timerNotificationStatus").textContent = "Timer notifications are enabled.";
-  } else if("Notification" in window && Notification.permission === "denied") {
-    document.getElementById("timerNotificationStatus").textContent = "Notifications are blocked in browser settings.";
-  }
 
   document.getElementById("timerSoundEnabled").addEventListener("change", event => {
     if(!event.target.checked){
